@@ -1,0 +1,692 @@
+{
+  "name": "Email Marketing Bot - Sans Redis",
+  "nodes": [
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger2').item.json.message.chat.id }}",
+        "text": "🚀 **Générateur d'Emails Marketing avec IA**\n\nPour générer votre email, envoyez-moi un message avec ce format:\n\n```\nProduit: [votre produit/service]\nAudience: [votre public cible]\nTon: [1-5]\nObjectif: [votre objectif]\nCTA: [texte du bouton]\n```\n\n**Choix de ton:**\n1️⃣ Professionnel\n2️⃣ Amical\n3️⃣ Enthousiaste\n4️⃣ Luxe\n5️⃣ Décontracté\n\n📝 **Exemple:**\n```\nProduit: Formation marketing digital\nAudience: Entrepreneurs 25-45 ans\nTon: 2\nObjectif: Générer des inscriptions\nCTA: Je m'inscris maintenant\n```\n\nEnvoyez votre message maintenant! 👇",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "fb84892a-754b-4d7b-a916-374d9d26ad3c",
+      "name": "Envoyer Instructions",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        -1056,
+        64
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "321dd3a4-5ecd-43ad-8a46-c096aa1abfe3",
+      "name": "Telegram Trigger2",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1984,
+        144
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $('Telegram Trigger2').item.json.message.text }}",
+              "operation": "contains",
+              "value2": "/start"
+            }
+          ]
+        }
+      },
+      "id": "df32c1bd-fc1d-47a1-a556-b24e2810d26d",
+      "name": "Commande /start?1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -1312,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "id": "ea35da87-aa21-4416-a3d2-401360b3a5f4",
+      "name": "OpenAI Chat Model Parser 1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -256,
+        864
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Groq (Free)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"product_name\": \"...\",\n  \"subject_lines\": [\"...\",\"...\",\"...\"],\n  \"preheader\": \"...\",\n  \"body\": \"...\",\n  \"ps\": \"...\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        64,
+        880
+      ],
+      "id": "b46a5b59-2de0-47bc-86a6-03dc6966c4c1",
+      "name": "Structured Output Parser1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1) Récupérer le texte depuis Telegram Trigger2\nconst text = ($('Telegram Trigger2').first().json.message.text || \"\").trim();\nconst chatId = $('Telegram Trigger2').first().json.message.chat.id;\n\nif (!text) {\n  throw new Error(\"message.text est vide ou introuvable dans Telegram Trigger2\");\n}\n\n// 2) Gérer /start\nif (/^\\/start\\b/i.test(text)) {\n  return [{\n    json: {\n      command: \"/start\",\n      chat_id: chatId\n    }\n  }];\n}\n\n// 3) Parser key:value ligne par ligne\nconst parsed = {};\nconst keyMap = {\n  \"produit\": \"product\",\n  \"audience\": \"audience\",\n  \"ton\": \"tone\",\n  \"objectif\": \"objective\",\n  \"cta\": \"cta\"\n};\n\nfor (const rawLine of text.split(\"\\n\")) {\n  const line = rawLine.trim();\n  if (!line || !line.includes(\":\")) continue;\n\n  const [rawKey, ...rest] = line.split(\":\");\n  const rawValue = rest.join(\":\").trim();\n\n  let key = rawKey.trim().toLowerCase().replace(/\\s+/g, \"_\");\n  key = keyMap[key] || key;\n\n  parsed[key] = rawValue;\n}\n\n// Mapping ton numérique → label descriptif\nconst toneLabels = {\n  \"1\": \"Professionnel et formel\",\n  \"2\": \"Amical et chaleureux\",\n  \"3\": \"Enthousiaste et dynamique\",\n  \"4\": \"Luxueux et exclusif\",\n  \"5\": \"Décontracté et conversationnel\"\n};\nparsed.tone_label = toneLabels[String(parsed.tone)] || (\"Ton \" + parsed.tone);\n\n// Validation des champs requis\nconst required = [\"product\", \"audience\", \"tone\", \"objective\", \"cta\"];\nconst missing = required.filter(k => !parsed[k]);\nif (missing.length > 0) {\n  const labels = { product: \"Produit\", audience: \"Audience\", tone: \"Ton\", objective: \"Objectif\", cta: \"CTA\" };\n  return [{ json: {\n    error: \"missing_fields\",\n    missing,\n    chat_id: chatId,\n    _errorMessage: `❌ Champs manquants: ${missing.map(k => labels[k] || k).join(\", \")}\\n\\nUtilisez le format:\\nProduit: ...\\nAudience: ...\\nTon: 1-5\\nObjectif: ...\\nCTA: ...`\n  }}];\n}\n\nparsed.chat_id = chatId;\n\nreturn [{ json: parsed }];\n"
+      },
+      "id": "634dee31-4956-475c-bc7f-ad27aed7a797",
+      "name": "Construire Prompt2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "destinataire@exemple.com",
+        "subject": "={{ $('Create HTML1').item.json.subject }}",
+        "message": "={{ $('Create HTML1').item.json.fullHTML }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        368,
+        0
+      ],
+      "id": "8ba12451-486f-401b-b2f7-9d6d3fc277f9",
+      "name": "Send a message",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Génère un email marketing professionnel et convaincant avec les informations suivantes:\n\n📦 PRODUIT/SERVICE:\n{{ $json.product }}\n\n👥 PUBLIC CIBLE:\n{{ $json.audience }}\n\n🎨 TON SOUHAITÉ:\n{{ $json.tone_label }} ({{ $json.tone }}/5)\n\n🎯 OBJECTIF:\n{{ $json.objective }}\n\n🔘 APPEL À L'ACTION:\n{{ $json.cta }}\n\n---\n\nSTRUCTURE REQUISE:\n\n1. OBJETS (3 variantes)\nCrée 3 objets d'email différents et accrocheurs (max 50 caractères chacun):\n- Variante A: Approche directe avec bénéfice principal\n- Variante B: Approche question/curiosité\n- Variante C: Approche urgence/exclusivité\n\n2. PRÉ-HEADER\nTexte complémentaire de 80-100 caractères qui apparaît après l'objet dans la boîte mail.\n\n3. CORPS DE L'EMAIL\nStructure le corps en HTML avec:\n- Introduction engageante qui capte l'attention\n- 3-4 bénéfices clés avec emojis pertinents\n- Preuve sociale ou élément de réassurance\n- Appel à l'action clair et visible (utilise ce texte exact pour le CTA: {{ $json.cta }})\n- Design responsive et professionnel\n\n4. POST-SCRIPTUM (P.S.)\nAjoute un P.S. percutant pour créer de l'urgence ou ajouter de la valeur.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Tu es un expert en email marketing.\n\nTu DOIS répondre UNIQUEMENT avec un objet JSON valide.\nAucun texte avant ou après.\nPas de markdown.\nPas de backticks.\nPas d'explication.\n\nTu DOIS respecter EXACTEMENT ce schéma JSON :\n\n{\n  \"product_name\": \"string\",\n  \"subject_lines\": [\"string\",\"string\",\"string\"],\n  \"preheader\": \"string\",\n  \"body\": \"string\",\n  \"ps\": \"string\"\n}\n\nRègles STRICTES :\n- product_name = le nom exact du produit/service tel que fourni dans la demande\n- Toujours 3 éléments dans subject_lines\n- Aucun champ en plus\n- Aucun champ manquant\n- Toutes les valeurs doivent être du texte JSON valide\n- Les guillemets dans le texte doivent être échappés (\\\")\n- Pas de saut de ligne brut, utiliser \\n si nécessaire\n- Ne jamais produire autre chose que ce JSON"
+        }
+      },
+      "id": "3f7585f5-ca84-4581-8cfc-03e160804039",
+      "name": "AI Agent generate email",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -192,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Telegram Trigger2').item.json.message.chat.id }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -448,
+        896
+      ],
+      "id": "5f61868c-6756-4827-b5b3-99911e0e30e9",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Demande du client : {{ $('Telegram Trigger2').item.json.message.text }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Tu es un expert en email marketing. Tu dois exécuter précisément la demande du client en te basant sur le DERNIER email JSON disponible en mémoire. Il est strictement interdit d'utiliser des placeholders comme ${...} ou $(...). Le lien du CTA doit être une URL valide si elle est disponible, sinon utilise #. Le champ body doit être une string JSON parfaitement valide avec tous les guillemets internes correctement échappés. body doit contenir du HTML sur une seule ligne avec styles inline uniquement. Tu DOIS toujours inclure le champ product_name avec le nom du produit/service de l'email (adapte-le si le sujet change). Réponds uniquement avec un JSON valide contenant : product_name, subject_lines, preheader, body, ps."
+        }
+      },
+      "id": "24f34559-67a7-42ff-9fe4-285cb327772a",
+      "name": "AI Agent edit email",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -256,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nstaticData.email_state = staticData.email_state || {};\n\nconst chatId =\n  $node[\"Telegram Trigger2\"]?.json?.message?.chat?.id ??\n  $json?.chatId;\n\nif (!chatId) {\n  return [{ json: { ok: false, error: \"chatId introuvable\" } }];\n}\n\n// Reset propre\nstaticData.email_state[chatId] = {\n  step: \"waiting_product\",\n  chat_id: chatId,\n  input_data: null,\n  email_data: null,\n  updated_at: new Date().toISOString(),\n};\n\nreturn [{\n  json: {\n    ok: true,\n    message: \"Conversation réinitialisée ✅\",\n    state: staticData.email_state[chatId]\n  }\n}];\n"
+      },
+      "id": "12b699cc-ca72-407e-bc49-c59e11954967",
+      "name": "Clear State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// -------- Helpers --------\nfunction escapeHtml(str) {\n  return String(str || \"\")\n    .replaceAll(\"&\", \"&amp;\")\n    .replaceAll(\"<\", \"&lt;\")\n    .replaceAll(\">\", \"&gt;\")\n    .replaceAll('\"', \"&quot;\")\n    .replaceAll(\"'\", \"&#039;\");\n}\n\nfunction extractBodyInner(html) {\n  const noStyle = String(html || \"\").replace(/<style[\\s\\S]*?<\\/style>/gi, \"\");\n  const m = noStyle.match(/<body[^>]*>([\\s\\S]*?)<\\/body>/i);\n  return (m && m[1]) ? m[1].trim() : noStyle.trim();\n}\n\nfunction mdBoldToStrong(html) {\n  return String(html || \"\").replace(/\\*\\*(.+?)\\*\\*/g, \"<strong>$1</strong>\");\n}\n\nfunction removeCTAs(html) {\n  return String(html || \"\")\n    .replace(/<a[^>]+class=[\"'][^\"']*\\bcta\\b[^\"']*[\"'][^>]*>[\\s\\S]*?<\\/a>/gi, \"\")\n    .replace(/<a[^>]+style=[\"'][^\"']*display\\s*:\\s*inline-block[^\"']*[\"'][^>]*>[\\s\\S]*?<\\/a>/gi, \"\");\n}\n\n// -------- Read chatId --------\nconst raw = $input.first()?.json ?? $json;\nconst data = Array.isArray(raw) ? raw[0] : raw;\n\nconst chatId =\n  data?.chatId ??\n  data?.chat_id ??\n  $('Telegram Trigger2').first().json.message.chat.id ??\n  null;\n\nif (!chatId) return [{ json: { ok: false, error: \"chatId introuvable\" } }];\n\n// -------- Read email state from static data (FIX: was reading from input which never had email_state) --------\nconst staticData = $getWorkflowStaticData('global');\nconst emailState = staticData.email_state?.[chatId] || {};\nconst emailData  = emailState?.email_data || {};\n\n// -------- Dynamic values from user input --------\nconst ctaText      = String(emailState?.input_data?.cta     || \"En savoir plus\").trim();\nconst productBrand = String(emailData?.product_name || emailState?.input_data?.product || \"Notre offre\").trim();\n\n// -------- Extract fields --------\nconst subjectLines = Array.isArray(emailData.subject_lines) ? emailData.subject_lines : [];\nconst subject   = String(subjectLines[0] || \"Découvrez notre offre\").trim();\nconst hook1     = String(subjectLines[1] || \"\").trim();\nconst hook2     = String(subjectLines[2] || \"\").trim();\nconst preheader = String(emailData.preheader || \"\").trim();\nconst ps        = String(emailData.ps || \"\").replace(/^P\\.S\\.\\s*/i, \"\").trim();\nconst bodyHtml  = String(emailData.body || \"\").trim();\n\nconst bodyInner = removeCTAs(mdBoldToStrong(extractBodyInner(bodyHtml))) || \"<p>Contenu indisponible.</p>\";\n\nlet ctaUrl = \"#\";\nconst hrefMatch = bodyHtml.match(/<a[^>]+href=[\"']([^\"']+)[\"']/i);\nif (hrefMatch) ctaUrl = hrefMatch[1].trim();\n\n// -------- Pills (subject_lines 1 & 2) --------\nconst pills = [hook1, hook2].filter(Boolean).map(t =>\n  `<span style=\"display:inline-block;margin:6px 8px 0 0;padding:6px 14px;border-radius:999px;background:#f0f4ff;border:1px solid #c7d7fd;color:#4338ca;font-size:11px;font-weight:700;letter-spacing:0.3px;\">✦ ${escapeHtml(t)}</span>`\n).join(\"\");\n\nconst today = new Date().toLocaleDateString(\"fr-FR\", { day:\"numeric\", month:\"long\", year:\"numeric\" });\nconst year  = new Date().getFullYear();\n\n// -------- IMPROVED HTML TEMPLATE --------\nconst fullHTML = `<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"UTF-8\"/>\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\"/>\n<title>${escapeHtml(subject)}</title>\n<style>\n  @media(max-width:600px){\n    .outer{padding:16px 8px !important;}\n    .card{border-radius:12px !important;}\n    .header-pad{padding:28px 20px 22px !important;}\n    .body-pad{padding:20px !important;}\n    .h1{font-size:22px !important;line-height:1.25 !important;}\n    .cta-btn{padding:14px 28px !important;font-size:14px !important;}\n    .footer-pad{padding:16px 20px !important;}\n  }\n</style>\n</head>\n<body style=\"margin:0;padding:0;background:#eef1f8;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;\">\n\n<!-- Preheader hidden -->\n<div style=\"display:none;max-height:0;overflow:hidden;font-size:1px;color:#eef1f8;\">${escapeHtml(preheader)}&nbsp;&#8203;&zwnj;&#8203;&zwnj;&#8203;&zwnj;</div>\n\n<table class=\"outer\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" role=\"presentation\" style=\"padding:32px 16px;\">\n<tr><td align=\"center\">\n<table class=\"card\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" role=\"presentation\"\n  style=\"max-width:640px;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 8px 40px rgba(30,30,60,0.10);\">\n\n  <!-- Top accent bar -->\n  <tr><td style=\"height:5px;background:linear-gradient(90deg,#4f46e5 0%,#7c3aed 40%,#db2777 75%,#f97316 100%);\"></td></tr>\n\n  <!-- Header -->\n  <tr><td class=\"header-pad\" style=\"padding:32px 32px 24px;background:#fafbff;\">\n    <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" role=\"presentation\">\n      <tr>\n        <td style=\"font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.2px;color:#6366f1;\">${escapeHtml(productBrand)}</td>\n        <td align=\"right\" style=\"font-size:11px;color:#a0a8c0;\">${today}</td>\n      </tr>\n    </table>\n    <h1 class=\"h1\" style=\"margin:14px 0 10px;font-size:26px;font-weight:900;line-height:1.3;color:#0f172a;letter-spacing:-0.5px;\">${escapeHtml(subject)}</h1>\n    ${preheader ? `<p style=\"margin:0 0 12px;font-size:15px;line-height:1.6;color:#475569;\">${escapeHtml(preheader)}</p>` : \"\"}\n    ${pills ? `<div style=\"margin-top:4px;\">${pills}</div>` : \"\"}\n  </td></tr>\n\n  <!-- Divider -->\n  <tr><td style=\"padding:0 32px;\"><div style=\"height:1px;background:linear-gradient(90deg,#e0e7ff,#f1f5f9,#e0e7ff);\"></div></td></tr>\n\n  <!-- Body content -->\n  <tr><td class=\"body-pad\" style=\"padding:28px 32px;color:#334155;font-size:15px;line-height:1.8;\">\n    ${bodyInner}\n  </td></tr>\n\n  <!-- CTA -->\n  <tr><td style=\"padding:0 32px 28px;text-align:center;\">\n    <a class=\"cta-btn\" href=\"${ctaUrl}\"\n      style=\"display:inline-block;padding:16px 40px;border-radius:50px;\n             background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);\n             color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;\n             letter-spacing:0.3px;box-shadow:0 4px 18px rgba(79,70,229,0.40);\">\n      ${escapeHtml(ctaText)} &rarr;\n    </a>\n  </td></tr>\n\n  ${ps ? `\n  <!-- P.S. -->\n  <tr><td style=\"padding:0 32px 24px;\">\n    <div style=\"background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:16px 20px;font-size:14px;color:#78350f;line-height:1.7;\">\n      <strong style=\"color:#92400e;\">P.S.</strong> ${escapeHtml(ps)}\n    </div>\n  </td></tr>` : \"\"}\n\n  <!-- Footer -->\n  <tr><td class=\"footer-pad\" style=\"padding:20px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;\">\n    <p style=\"margin:0;font-size:11px;color:#94a3b8;line-height:1.6;\">\n      &copy; ${year} <strong style=\"color:#64748b;\">${escapeHtml(productBrand)}</strong> &mdash; Tous droits réservés<br/>\n      <span style=\"font-size:10px;\">Vous recevez cet email car vous vous êtes inscrit(e) à notre liste.</span>\n    </p>\n  </td></tr>\n\n</table>\n</td></tr>\n</table>\n\n</body>\n</html>`;\n\nconst buffer = Buffer.from(fullHTML, \"utf-8\");\n\nreturn [{\n  json: { ok: true, chatId, subject, preheader, ps, subject_lines: subjectLines, fullHTML },\n  binary: {\n    emailHTML: {\n      data: buffer.toString(\"base64\"),\n      mimeType: \"text/html\",\n      fileName: \"email.html\"\n    }\n  }\n}];\n"
+      },
+      "id": "76009e67-96a8-4126-ba7f-2c00a9f4d05c",
+      "name": "Create HTML1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -384,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendDocument",
+        "chatId": "={{ $('Telegram Trigger2').item.json.message.chat.id }}",
+        "binaryData": true,
+        "binaryPropertyName": "emailHTML",
+        "additionalFields": {
+          "caption": "✅ **Email validé et envoyé!**\n\n📎 Fichier HTML joint"
+        }
+      },
+      "id": "85768526-457b-418a-a584-dc244268da47",
+      "name": "Send HTML File1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        -224,
+        32
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $getWorkflowStaticData('global');\nconst chatId = $('Telegram Trigger2').first().json.message.chat.id ; \n\ndata.email_state = data.email_state || {};\n\nconst state = data.email_state[chatId] || { step: \"start\" };\n\nreturn [\n  {\n    json: {\n      ...$json,\n      email_state: state\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1520,
+        176
+      ],
+      "id": "f1cb8ea6-24f5-4f3b-acd3-c670784b4c95",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nconst chatId = $('Telegram Trigger2').first().json.message.chat.id;\n\nstore.email_state = store.email_state || {};\n\n// si pas d'état, on initialise\nconst state = store.email_state[chatId]?.step || \"start\";\n\nreturn [{\n  json: {\n    ...$json,\n    chatId,\n    state\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1104,
+        384
+      ],
+      "id": "7d10588e-127d-415a-8e3b-e31f612f1479",
+      "name": "Get State"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.email_state.step }}",
+              "value2": "waiting_confirmation"
+            }
+          ]
+        }
+      },
+      "id": "ac4e74f1-c31e-4605-8dc7-6a3c583b6457",
+      "name": "Check State2",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -832,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $('Telegram Trigger2').item.json.message.text.toUpperCase() }}",
+              "operation": "regex",
+              "value2": "^(CONFIRMER|OK|ENVOYER|SEND|VALIDER)$"
+            }
+          ]
+        }
+      },
+      "id": "d088dcaf-5eed-4c58-98af-a3d5d8715b31",
+      "name": "Check Confirmation2",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -608,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\n\n// Helper safe pour lire un node par son nom (retourne null si introuvable)\nfunction safeNodeJson(nodeName) {\n  try {\n    return $node[nodeName].json;\n  } catch (e) {\n    return null;\n  }\n}\n\n// 1) chatId (priorité: payload courant -> trigger telegram)\nconst telegramJson = safeNodeJson(\"Telegram Trigger2\");\nconst chatId =\n  $json?.chatId ??\n  $json?.chat_id ??\n  telegramJson?.message?.chat?.id ??\n  null;\n\nif (!chatId) {\n  return [{ json: { ok: false, error: \"chatId introuvable\", input: $json } }];\n}\n\n// 2) emailData (priorité: output du node courant -> node IA)\nconst aiGenJson = safeNodeJson(\"AI Agent generate email\");\nconst emailData =\n  $json?.output ??\n  aiGenJson?.output ??\n  null;\n\nif (!emailData) {\n  return [{ json: { ok: false, error: \"emailData introuvable\", input: $json } }];\n}\n\n// 3) inputData (optionnel)\nconst parseInputJson = safeNodeJson(\"Construire Prompt2\");\nconst inputData =\n  $json?.input_data ??\n  parseInputJson ??\n  null;\n\n// 4) Init store\nstaticData.email_state = staticData.email_state || {};\n\n// 5) Save state par chatId\nstaticData.email_state[chatId] = {\n  step: \"waiting_confirmation\",\n  chat_id: chatId,\n  email_data: emailData,\n  input_data: inputData,\n  updated_at: new Date().toISOString(),\n};\n\nreturn [\n  {\n    json: {\n      ok: true,\n      chatId,\n      saved: staticData.email_state[chatId],\n    },\n  },\n];\n"
+      },
+      "id": "b323d68b-085a-4598-a2c5-49571b494912",
+      "name": "Save Email State1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData(\"global\");\nstaticData.email_state = staticData.email_state || {};\n\nfunction safeNodeJson(name) {\n  try { return $node[name].json; } catch (e) { return null; }\n}\n\n// 1) chatId\nconst telegram = safeNodeJson(\"Telegram Trigger2\");\nconst chatId =\n  telegram?.message?.chat?.id ??\n  $json?.chatId ??\n  $json?.chat_id ??\n  null;\n\nif (!chatId) {\n  return [{ json: { ok: false, error: \"chatId introuvable\", input: $json } }];\n}\n\n// 2) emailData (sortie du LLM edit)\nconst emailData =\n  $json?.output ??\n  safeNodeJson(\"AI Agent edit email\")?.output ??\n  null;\n\nif (!emailData) {\n  return [{ json: { ok: false, error: \"emailData introuvable\", input: $json } }];\n}\n\n// 3) prevState\nconst prevState = staticData.email_state[chatId] || {};\nconst prevInputData = prevState.input_data || {};\n\n// 4) Mettre a jour input_data.product si l'IA a fourni un product_name\nconst updatedInputData = {\n  ...prevInputData,\n  product: emailData?.product_name || prevInputData?.product || null\n};\n\n// 5) Sauvegarder\nstaticData.email_state[chatId] = {\n  step: \"waiting_confirmation\",\n  chat_id: chatId,\n  input_data: updatedInputData,\n  email_data: emailData,\n  updated_at: new Date().toISOString(),\n};\n\nreturn [{\n  json: {\n    ok: true,\n    chatId,\n    state_updated: true,\n    saved: staticData.email_state[chatId],\n    output: emailData,\n  }\n}];"
+      },
+      "id": "c317f7aa-3b35-4aa3-b461-17113e63e6d5",
+      "name": "Update Email State1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger2').item.json.message.chat.id }}",
+        "text": "=✏️ **Email modifié!**\n\n📧 **OBJETS:**\n1️⃣ {{ $('AI Agent edit email').item.json.output.subject_lines[0] }}\n2️⃣ {{ $('AI Agent edit email').item.json.output.subject_lines[1] }}\n3️⃣ {{ $('AI Agent edit email').item.json.output.subject_lines[2] }}\n\n📝 **PRÉ-HEADER:** {{ $('AI Agent edit email').item.json.output.preheader }}\n\n💌 **CORPS:** {{ $json.text_only }}\n\n💡 **PS:** {{ $('AI Agent edit email').item.json.output.ps }}\n\n---\n\n✏️ Continuer à modifier ou ✅ **CONFIRMER**",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "a55e01dc-a4ed-4bcb-b086-8d9416b3c306",
+      "name": "Send Modified Preview",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        656,
+        176
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger2').item.json.message.chat.id }}",
+        "text": "=✅ **Email généré avec succès!**\n\n📧 **OBJETS (3 variantes):**\n{{ $('Save Email State1').item.json.saved.email_data.subject_lines[0] }}\n{{ $('Save Email State1').item.json.saved.email_data.subject_lines[1] }}\n{{ $('Save Email State1').item.json.saved.email_data.subject_lines[2] }}\n---\n\n📝 **PRÉ-HEADER:**\n{{ $('Save Email State1').item.json.saved.email_data.preheader }}\n---\n\n💌 **CORPS:** \n{{ $json.text_only }}\n---\n\n💡 **PS:** \n{{ $('Save Email State1').item.json.saved.email_data.ps }}\n---\n\n🎯 **ACTIONS:**\n\n✏️ Modifier: \"Change le premier subject\" / \"Rends le PS plus court\"\n✅ Confirmer: Tapez **CONFIRMER**\n🔄 Recommencer: **/start**",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "2a344cdb-1c90-4c98-9dd9-f301f01c9ca9",
+      "name": "Send Preview",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        576,
+        656
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $json.saved?.email_data?.body ?? \"\";\n\n// 1) supprimer <style>...</style> et <script>...</script>\nlet text = html\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, \"\")\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, \"\");\n\n// 2) supprimer toutes les balises HTML\ntext = text.replace(/<[^>]+>/g, \" \");\n\n// 3) nettoyer les espaces multiples\ntext = text.replace(/\\s+/g, \" \").trim();\n\nreturn [{\n  json: {\n    text_only: text\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        784
+      ],
+      "id": "3793c2f0-5a5a-4361-9f78-e09a0e6727c9",
+      "name": "traitement de body"
+    },
+    {
+      "parameters": {
+        "operation": "sendChatAction",
+        "chatId": "={{ $json.message.chat.id }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1760,
+        272
+      ],
+      "id": "eca0afbb-8906-4ffd-8f1b-41ab0a02477c",
+      "name": "Send a chat action",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $json.saved?.email_data?.body ?? \"\";\n\n// 1) supprimer <style>...</style> et <script>...</script>\nlet text = html\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, \"\")\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, \"\");\n\n// 2) supprimer toutes les balises HTML\ntext = text.replace(/<[^>]+>/g, \" \");\n\n// 3) nettoyer les espaces multiples\ntext = text.replace(/\\s+/g, \" \").trim();\n\nreturn [{\n  json: {\n    text_only: text\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        272
+      ],
+      "id": "dc967035-3c7f-4871-a3ea-410a41fe94ca",
+      "name": "traitement de body1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger2": {
+      "main": [
+        [
+          {
+            "node": "Send a chat action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commande /start?1": {
+      "main": [
+        [
+          {
+            "node": "Envoyer Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model Parser 1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent generate email",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "AI Agent edit email",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser1": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent edit email",
+            "type": "ai_outputParser",
+            "index": 0
+          },
+          {
+            "node": "AI Agent generate email",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire Prompt2": {
+      "main": [
+        [
+          {
+            "node": "AI Agent generate email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent generate email": {
+      "main": [
+        [
+          {
+            "node": "Save Email State1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent generate email",
+            "type": "ai_memory",
+            "index": 0
+          },
+          {
+            "node": "AI Agent edit email",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent edit email": {
+      "main": [
+        [
+          {
+            "node": "Update Email State1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create HTML1": {
+      "main": [
+        [
+          {
+            "node": "Send HTML File1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send HTML File1": {
+      "main": [
+        [
+          {
+            "node": "Clear State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Commande /start?1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get State": {
+      "main": [
+        [
+          {
+            "node": "Check State2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check State2": {
+      "main": [
+        [
+          {
+            "node": "Check Confirmation2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Construire Prompt2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Confirmation2": {
+      "main": [
+        [
+          {
+            "node": "Create HTML1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent edit email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Email State1": {
+      "main": [
+        [
+          {
+            "node": "traitement de body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Email State1": {
+      "main": [
+        [
+          {
+            "node": "traitement de body1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear State": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "traitement de body": {
+      "main": [
+        [
+          {
+            "node": "Send Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a chat action": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "traitement de body1": {
+      "main": [
+        [
+          {
+            "node": "Send Modified Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": []
+}
