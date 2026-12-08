@@ -18,7 +18,7 @@ Rédiger un email marketing (objets à tester, accroche, bénéfices, appel à l
 ### Exemple de rendu
 Email final produit par le template HTML du workflow, à partir d'un brief d'exemple (produit fictif).
 
-<img src="images/apercu-email.png" alt="Exemple d'email HTML généré" width="520">
+<img src="images/exemple-email-mai-2026.png" alt="Exemple d'email HTML généré" width="520">
 
 ## 3. Ce que montre ce projet
 - **Prompt engineering** : consignes système strictes, sortie JSON contrôlée, variantes d'objets A/B/C.
