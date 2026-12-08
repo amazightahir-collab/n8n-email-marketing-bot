@@ -6,12 +6,19 @@
 Rédiger un email marketing (objets à tester, accroche, bénéfices, appel à l'action) prend du temps. L'objectif : passer d'un brief de 5 lignes à un email prêt à envoyer en quelques minutes, sans quitter Telegram.
 
 ## 2. Comment ça marche
+![Schéma du workflow n8n](images/workflow.png)
+
 1. **Brief sur Telegram** : l'utilisateur envoie le produit, l'audience, le ton (1 à 5), l'objectif et le texte du bouton d'action.
 2. **Parsing et validation** (JavaScript) : lecture du brief ligne par ligne et message d'erreur si un champ manque.
 3. **Génération par un LLM** (Llama 3.3 70B via Groq) avec un **parser de sortie structurée** : le modèle doit renvoyer un JSON strict (`subject_lines`, `preheader`, `body`, `ps`).
 4. **Aperçu et retouches** : le bot affiche l'email. L'utilisateur peut demander des modifications (« rends le P.S. plus court »), traitées par un second agent avec mémoire de conversation.
 5. **Validation** : sur « CONFIRMER », le bot construit un email HTML responsive (template avec styles inline), l'envoie en pièce jointe sur Telegram et par Gmail.
 6. **Gestion d'état** par conversation (static data n8n) : attente du brief, attente de confirmation, réinitialisation.
+
+### Exemple de rendu
+Email final produit par le template HTML du workflow, à partir d'un brief d'exemple (produit fictif).
+
+<img src="images/apercu-email.png" alt="Exemple d'email HTML généré" width="520">
 
 ## 3. Ce que montre ce projet
 - **Prompt engineering** : consignes système strictes, sortie JSON contrôlée, variantes d'objets A/B/C.
@@ -31,6 +38,7 @@ Le dépôt contient aussi `agent-simple.json`, un agent conversationnel minimal 
 ```
 ├── email-marketing-bot.json   # workflow principal (bot Telegram)
 ├── agent-simple.json          # agent conversationnel minimal
+├── images/                    # schéma du workflow, exemple d'email
 └── README.md
 ```
 
